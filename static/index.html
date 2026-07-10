@@ -1,0 +1,1857 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>窗</title>
+<style>
+  html, body { margin:0; padding:0; height:100%; background:#000; overflow:hidden; user-select:none; -webkit-user-select:none; touch-action:none; }
+  body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; color:#eee; }
+
+  /* 全屏摄像头画面 */
+  #cam {
+    position: fixed; left: 0; top: 0;
+    width: 100vw; height: 100vh;
+    object-fit: cover;
+    transform: scaleX(-1);
+    z-index: 10;
+  }
+
+  /* 窗口框架 */
+  .window-frame {
+    position: fixed;
+    left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    width: min(60vw, 720px);
+    height: min(75vh, 820px);
+    overflow: hidden;
+    z-index: 20;
+  }
+
+  /* 音频可视化Canvas层（最底层） */
+  /* 全屏音频可视化Canvas（窗外背景水波） */
+  #audioCanvas {
+    position: fixed; left: 0; top: 0;
+    width: 100vw; height: 100vh;
+    z-index: 15;
+    pointer-events: none;
+  }
+
+  .ocean-inside, .cam-inside { position:absolute; object-fit:cover; pointer-events:none; }
+  .ocean-inside { z-index: 2; }
+  .cam-inside { z-index: 1; }
+
+  /* 窗帘SVG层 */
+  .curtain-svg {
+    position: absolute; left:0; top:0;
+    width: 100%; height: 100%;
+    z-index: 3;
+    pointer-events: none;
+    overflow: visible;
+  }
+
+  /* 手势光标 */
+  .cursor {
+    position: fixed;
+    width: 22px; height: 22px;
+    border: 2px solid white;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.06);
+    pointer-events: none;
+    z-index: 100;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 6px rgba(0,0,0,0.5);
+    transition: background-color 0.12s, border-color 0.12s;
+    will-change: left, top;
+  }
+  .cursor.active {
+    background: rgba(255, 100, 100, 0.6);
+    border-color: #ff8888;
+  }
+
+  /* 状态信息 */
+  #status {
+    position: fixed; bottom: 12px; left: 12px;
+    z-index: 200; font-size: 11px;
+    color: rgba(255,255,255,0.5); font-family: monospace;
+    pointer-events: none;
+  }
+
+  /* 加载画面 */
+  #loading {
+    position: fixed; inset: 0;
+    background: black; display: flex;
+    align-items: center; justify-content: center;
+    flex-direction: column;
+    z-index: 1000; color: #ccc; font-size: 14px;
+  }
+  #loading .spinner {
+    width: 36px; height: 36px;
+    border: 3px solid rgba(255,255,255,0.2);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    margin-bottom: 16px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* 启动引导页 */
+  #guide {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.88);
+    display: flex; align-items: center; justify-content: center;
+    flex-direction: column;
+    z-index: 1500;
+    color: #eee;
+    text-align: center;
+    padding: 24px;
+  }
+  #guide .guide-icon { font-size: 56px; margin-bottom: 20px; animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { transform: scale(1); opacity:0.9; } 50% { transform: scale(1.08); opacity:1; } }
+  #guide h2 { font-size: 22px; margin: 0 0 8px 0; font-weight: 500; letter-spacing: 2px; }
+  #guide .subtitle { font-size: 13px; color: rgba(255,255,255,0.5); margin: 0 0 20px 0; }
+  #guide .features { display: flex; gap: 24px; margin-bottom: 28px; flex-wrap: wrap; justify-content: center; }
+  #guide .feature { display: flex; align-items: center; gap: 8px; font-size: 13px; color: rgba(255,255,255,0.65); }
+  #guide .feature-icon { font-size: 20px; }
+  #guide button {
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.25);
+    color: #fff; padding: 12px 36px;
+    border-radius: 8px; font-size: 16px;
+    cursor: pointer; transition: all 0.2s;
+  }
+  #guide button:hover { background: rgba(255,255,255,0.22); }
+  #guide .guide-hint { margin-top: 14px; font-size: 11px; color: rgba(255,255,255,0.35); }
+  #guide.hidden { display: none; }
+
+  /* 视频上传按钮 */
+  #uploadBtn {
+    position: fixed; top: 14px; right: 14px;
+    z-index: 300;
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.25);
+    color: #fff; padding: 8px 16px;
+    border-radius: 6px; font-size: 13px;
+    cursor: pointer; transition: all 0.2s;
+    backdrop-filter: blur(4px);
+  }
+  #uploadBtn:hover { background: rgba(255,255,255,0.22); }
+  #uploadBtn.hidden { display: none; }
+
+  /* 音乐控制栏 */
+  #musicBar {
+    position: fixed; bottom: 0; left: 0; right: 0;
+    height: 44px;
+    background: rgba(0,0,0,0.55);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    z-index: 250;
+    display: flex; align-items: center;
+    padding: 0 14px; gap: 10px;
+    border-top: 1px solid rgba(255,255,255,0.08);
+  }
+  #musicBar.hidden { display: none; }
+  #musicPlayBtn {
+    width: 30px; height: 30px;
+    background: none; border: none;
+    color: #fff; font-size: 16px;
+    cursor: pointer; display: flex;
+    align-items: center; justify-content: center;
+    border-radius: 50%;
+    transition: background 0.2s;
+  }
+  #musicPlayBtn:hover { background: rgba(255,255,255,0.12); }
+  #musicName {
+    width: 90px; font-size: 12px;
+    color: rgba(255,255,255,0.6);
+    white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #musicName.playing { color: rgba(255,255,255,0.85); }
+  #musicProgress {
+    flex: 1; height: 3px;
+    -webkit-appearance: none; appearance: none;
+    background: rgba(255,255,255,0.15);
+    border-radius: 2px; outline: none;
+    cursor: pointer;
+  }
+  #musicProgress::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    border-radius: 50%; background: #fff;
+    cursor: pointer;
+  }
+  #musicTime {
+    font-size: 11px;
+    color: rgba(255,255,255,0.45);
+    min-width: 72px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  #musicVolume {
+    width: 60px; height: 3px;
+    -webkit-appearance: none; appearance: none;
+    background: rgba(255,255,255,0.15);
+    border-radius: 2px; outline: none;
+  }
+  #musicVolume::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 10px; height: 10px;
+    border-radius: 50%; background: #fff;
+    cursor: pointer;
+  }
+  #uploadMusicBtn {
+    background: rgba(255,255,255,0.1);
+    border: 1px solid rgba(255,255,255,0.2);
+    color: rgba(255,255,255,0.7);
+    padding: 3px 8px; border-radius: 4px;
+    font-size: 11px; cursor: pointer;
+    transition: all 0.2s;
+  }
+  #uploadMusicBtn:hover { background: rgba(255,255,255,0.2); color: #fff; }
+  #dayNightBtn {
+    background: rgba(255,255,255,0.1);
+    border: 1px solid rgba(255,255,255,0.2);
+    color: rgba(255,255,255,0.7);
+    padding: 3px 8px; border-radius: 4px;
+    font-size: 12px; cursor: pointer;
+    transition: all 0.2s;
+  }
+  #dayNightBtn:hover { background: rgba(255,255,255,0.2); color: #fff; }
+</style>
+</head>
+<body>
+
+<!-- 启动引导页 -->
+<div id="guide">
+  <div class="guide-icon">🪟</div>
+  <h2>窗帘海洋</h2>
+  <p class="subtitle">拉开窗帘，聆听海洋</p>
+  <div class="features">
+    <div class="feature"><span class="feature-icon">🤏</span>四指闭合拉窗帘</div>
+    <div class="feature"><span class="feature-icon">🎵</span>声音点亮星空</div>
+    <div class="feature"><span class="feature-icon">👆</span>触摸拖拽</div>
+  </div>
+  <button id="startBtn">开始体验</button>
+  <div class="guide-hint">需要摄像头和麦克风权限（可部分拒绝）</div>
+</div>
+
+<div id="loading">
+  <div class="spinner"></div>
+  载入中...
+</div>
+
+<video id="cam" autoplay muted playsinline></video>
+
+<!-- 全屏粒子canvas，在窗外背景飘动 -->
+<canvas id="audioCanvas"></canvas>
+
+<div class="window-frame" id="frame">
+  <!-- 层级：1=摄像头clip(人物), 2=海洋视频, 3=SVG窗帘 -->
+  <video class="ocean-inside" id="oceanInside" autoplay muted loop playsinline crossorigin="anonymous">
+    <source src="./ocean.mp4" type="video/mp4">
+  </video>
+  <video class="cam-inside" id="camInside" autoplay muted playsinline></video>
+  <svg class="curtain-svg" id="curtainSvg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
+    <defs>
+      <!-- 粉笔效果滤镜 -->
+      <filter id="chalk" x="-12%" y="-12%" width="124%" height="124%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.55" numOctaves="3" seed="3" result="n1"/>
+        <feDisplacementMap in="SourceGraphic" in2="n1" scale="6"/>
+      </filter>
+      <!-- 布料纹理滤镜 -->
+      <filter id="fabricFilter" x="0" y="0" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.02 0.08" numOctaves="4" seed="5" result="fabricNoise"/>
+        <feColorMatrix type="saturate" values="0" in="fabricNoise" result="grayNoise"/>
+        <feBlend in="SourceGraphic" in2="grayNoise" mode="soft-light" result="textured"/>
+      </filter>
+      <!-- 窗帘光影渐变 -->
+      <linearGradient id="curtainGradient" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="rgba(220,215,200,0.18)"/>
+        <stop offset="15%" stop-color="rgba(200,195,180,0.16)"/>
+        <stop offset="60%" stop-color="rgba(160,155,140,0.13)"/>
+        <stop offset="100%" stop-color="rgba(100,95,80,0.10)"/>
+      </linearGradient>
+      <!-- 窗帘褶皱渐变 -->
+      <linearGradient id="foldGradient" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="rgba(255,255,255,0.12)"/>
+        <stop offset="25%" stop-color="rgba(0,0,0,0.08)"/>
+        <stop offset="50%" stop-color="rgba(255,255,255,0.10)"/>
+        <stop offset="75%" stop-color="rgba(0,0,0,0.08)"/>
+        <stop offset="100%" stop-color="rgba(255,255,255,0.12)"/>
+      </linearGradient>
+    </defs>
+    <!-- 窗帘布料填充层（透明，只留轮廓线） -->
+    <path id="curtainFill" fill="none" opacity="0"/>
+    <!-- 窗帘褶皱叠加层（透明） -->
+    <path id="curtainFold" fill="none" opacity="0"/>
+    <!-- 窗框边框 -->
+    <rect id="frameBorder" fill="none" stroke="white" stroke-width="1.7"
+          stroke-dasharray="11 1.4 5 2" stroke-linecap="round"
+          filter="url(#chalk)" opacity="0.92"/>
+    <!-- 窗帘底边轮廓线 -->
+    <path id="curtainOutline" fill="none" stroke="white" stroke-width="1.5"
+          stroke-dasharray="9 1.4 4 1.4" stroke-linecap="round"
+          filter="url(#chalk)" opacity="0.78"/>
+    <!-- 窗帘左边缘轮廓线 -->
+    <path id="curtainLeft" fill="none" stroke="white" stroke-width="1.5"
+          stroke-dasharray="9 1.4 4 1.4" stroke-linecap="round"
+          filter="url(#chalk)" opacity="0.78"/>
+    <!-- 窗帘右边缘轮廓线 -->
+    <path id="curtainRight" fill="none" stroke="white" stroke-width="1.5"
+          stroke-dasharray="9 1.4 4 1.4" stroke-linecap="round"
+          filter="url(#chalk)" opacity="0.78"/>
+  </svg>
+</div>
+
+<div class="cursor" id="cursor0" style="display:none"></div>
+<div class="cursor" id="cursor1" style="display:none"></div>
+
+<div id="status"></div>
+<button id="uploadBtn" class="hidden">更换视频</button>
+<input type="file" id="videoInput" accept="video/*" style="display:none">
+<audio id="bgMusic" preload="auto" loop crossorigin="anonymous"></audio>
+<div id="musicBar" class="hidden">
+  <button id="musicPlayBtn">▶</button>
+  <span id="musicName">Color Your Night</span>
+  <input type="range" id="musicProgress" min="0" max="1000" value="0">
+  <span id="musicTime">0:00 / 0:00</span>
+  <input type="range" id="musicVolume" min="0" max="100" value="60">
+  <button id="uploadMusicBtn">换曲</button>
+  <button id="dayNightBtn" title="昼夜切换">🌙</button>
+</div>
+<input type="file" id="musicInput" accept="audio/*" style="display:none">
+
+<script type="module">
+import { HandLandmarker, FilesetResolver } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+
+// ============================================================
+//  音频可视化模块 — StarField 星空粒子系统
+//  独立模块，可复用于其他项目
+//  透明背景Canvas，只画粒子，音频驱动脉动
+// ============================================================
+class StarField {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.particles = [];
+    this.ripples = [];
+    this.audioLevel = 0;          // 综合音频能量 0~1
+    this.bassLevel = 0;           // 低频能量 0~1
+    this.trebleLevel = 0;         // 高频能量 0~1
+    this.analyser = null;
+    this.freqData = null;
+    this.hasAudio = false;
+    this.time = 0;
+
+    // 粒子参数
+    this.baseCount = 110;          // 静默时粒子数（原160的70%）
+    this.maxCount = 420;          // 最大粒子数（原600的70%）
+    this.baseSize = 5.0;          // 静默时粒子基础半径
+    this.maxSize = 20;            // 音频驱动时最大半径
+    this.externalBoost = 0;       // 外部驱动因子（窗帘开合度）0~1
+    this.isNight = false;         // 昼夜模式
+
+    // 白天颜色池：蓝白水波色
+    this.dayColors = [
+      [180, 220, 255],   // 浅蓝
+      [140, 200, 255],   // 天蓝
+      [220, 240, 255],   // 近白蓝
+      [100, 180, 240],   // 海蓝
+      [255, 255, 255],   // 纯白
+      [160, 210, 255],   // 水蓝
+    ];
+
+    // 夜晚颜色池：紫色系 + 金色星点
+    this.nightColors = [
+      [160, 60, 220],    // 亮紫
+      [130, 50, 200],    // 深紫
+      [180, 100, 240],   // 浅紫
+      [200, 150, 255],   // 淡紫
+      [220, 180, 255],   // 薰衣草紫
+      [255, 230, 150],   // 暖黄星点
+    ];
+
+    this.colors = this.dayColors;
+
+    this._initParticles(this.baseCount);
+  }
+
+  /** 初始化粒子 */
+  _initParticles(count) {
+    const W = this.canvas.width || 1;
+    const H = this.canvas.height || 1;
+    for (let i = 0; i < count; i++) {
+      this.particles.push(this._createParticle(W, H));
+    }
+  }
+
+  /** 创建单个粒子 */
+  _createParticle(W, H) {
+    const colorIdx = Math.random() * this.colors.length | 0;
+    const [r, g, b] = this.colors[colorIdx];
+
+    // 多个放射源点，分散在左上和右下对角线区域，避免单点堆积
+    const sources = [
+      { cx: 0.10, cy: 0.10, spread: 0.06 },
+      { cx: 0.25, cy: 0.14, spread: 0.06 },
+      { cx: 0.14, cy: 0.26, spread: 0.06 },
+      { cx: 0.32, cy: 0.30, spread: 0.05 },
+      { cx: 0.90, cy: 0.90, spread: 0.06 },
+      { cx: 0.75, cy: 0.86, spread: 0.06 },
+      { cx: 0.86, cy: 0.74, spread: 0.06 },
+      { cx: 0.68, cy: 0.70, spread: 0.05 },
+    ];
+    let x, y, sourceX, sourceY;
+    if (Math.random() < 0.93) {
+      const src = sources[Math.random() * sources.length | 0];
+      const angle = Math.random() * Math.PI * 2;
+      const dist = (Math.random() + Math.random()) * 0.5 * src.spread;
+      x = W * (src.cx + Math.cos(angle) * dist);
+      y = H * (src.cy + Math.sin(angle) * dist);
+      sourceX = src.cx * W;
+      sourceY = src.cy * H;
+    } else {
+      // 7%完全随机，增加画面丰富度
+      x = Math.random() * W;
+      y = Math.random() * H;
+      sourceX = x;
+      sourceY = y;
+    }
+
+    return {
+      x, y,
+      vx: (Math.random() - 0.5) * 0.3,
+      vy: (Math.random() - 0.5) * 0.3,
+      baseRadius: this.baseSize * (0.5 + Math.random() * 0.8),
+      radius: this.baseSize,
+      r, g, b,
+      alpha: 0,  // 初始完全透明（不可见），随时间渐显
+      targetAlpha: 0.15 + Math.random() * 0.25,  // 目标透明度
+      fadeProgress: 0,  // 渐变进度 0~1
+      fadeDuration: 12 + Math.random() * 6,  // 渐变时长 12-18秒
+      twinklePhase: Math.random() * Math.PI * 2,
+      twinkleSpeed: 0.5 + Math.random() * 1.5,
+      life: 1,
+      sourceX: sourceX,
+      sourceY: sourceY,
+      maxDrift: Math.min(W, H) * 0.18,
+    };
+  }
+
+  /** 初始化音频（音乐+麦克风混合） */
+  async initAudio(musicEl) {
+    try {
+      this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (this.audioCtx.state === 'suspended') {
+        await this.audioCtx.resume();
+      }
+      this.analyser = this.audioCtx.createAnalyser();
+      this.analyser.fftSize = 256;
+      this.analyser.smoothingTimeConstant = 0.75;
+      this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
+
+      // 连接音乐源
+      if (musicEl) {
+        this.musicSource = this.audioCtx.createMediaElementSource(musicEl);
+        this.musicSource.connect(this.analyser);
+        this.analyser.connect(this.audioCtx.destination);
+      }
+
+      // 麦克风拾音驱动可视化（外面放歌，mic收音）
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        this.micSource = this.audioCtx.createMediaStreamSource(stream);
+        this.micSource.connect(this.analyser);
+        console.log('麦克风拾音已连接');
+      } catch (e) {
+        console.warn('麦克风不可用，仅音乐驱动：', e.message);
+      }
+
+      this.hasAudio = true;
+      console.log('音频系统初始化成功');
+    } catch (e) {
+      console.warn('音频系统初始化失败：', e.message);
+      this.hasAudio = false;
+    }
+  }
+
+  /** 更新音频数据 */
+  _updateAudio() {
+    if (!this.hasAudio || !this.analyser) {
+      // 无音频时缓慢衰减到静默
+      this.audioLevel *= 0.95;
+      this.bassLevel *= 0.95;
+      this.trebleLevel *= 0.95;
+      return;
+    }
+    this.analyser.getByteFrequencyData(this.freqData);
+    const len = this.freqData.length;
+    let total = 0, bass = 0, treble = 0;
+    const bassEnd = (len * 0.15) | 0;    // 低频段：前15%
+    const trebleStart = (len * 0.5) | 0;  // 高频段：后50%
+
+    for (let i = 0; i < len; i++) {
+      total += this.freqData[i];
+      if (i < bassEnd) bass += this.freqData[i];
+      if (i >= trebleStart) treble += this.freqData[i];
+    }
+
+    // 归一化到0~1
+    this.audioLevel = Math.min(1, (total / len) / 128);
+    this.bassLevel = Math.min(1, (bass / bassEnd) / 180);
+    this.trebleLevel = Math.min(1, (treble / (len - trebleStart)) / 100);
+  }
+
+  /** 更新粒子数量（音频驱动 + 窗帘开合度 + 昼夜） */
+  _manageParticleCount() {
+    const W = this.canvas.width || 1;
+    const H = this.canvas.height || 1;
+    // 综合驱动因子：音频为主，窗帘开合度额外加成，夜晚粒子更多
+    const dayNightBoost = this.isNight ? 1.3 : 1.0;
+    const driveFactor = Math.min(1, this.audioLevel * 0.7 + this.externalBoost * 0.5) * dayNightBoost;
+    const targetCount = Math.floor(this.baseCount + (this.maxCount - this.baseCount) * driveFactor);
+
+    // 增加粒子
+    while (this.particles.length < targetCount) {
+      const p = this._createParticle(W, H);
+      p.life = 0;  // 从0开始淡入
+      this.particles.push(p);
+    }
+    // 减少粒子（标记淡出而非直接删除，避免闪烁）
+    if (this.particles.length > targetCount + 20) {
+      // 从后面移除多余的粒子
+      this.particles.length = Math.max(targetCount, this.baseCount);
+    }
+  }
+
+  /** 更新粒子运动 */
+  _updateParticles(dt) {
+    const W = this.canvas.width || 1;
+    const H = this.canvas.height || 1;
+    this.time += dt;
+
+    for (let i = 0; i < this.particles.length; i++) {
+      const p = this.particles[i];
+
+      // 淡入
+      if (p.life < 1) p.life = Math.min(1, p.life + dt * 2);
+
+      // 透明度渐变：非线性曲线（easeOutCubic），接近结束时才快速变亮
+      if (p.fadeProgress < 1) {
+        p.fadeProgress = Math.min(1, p.fadeProgress + dt / p.fadeDuration);
+        const t = p.fadeProgress;
+        const ease = 1 - Math.pow(1 - t, 3);  // easeOutCubic
+        p.alpha = 0.01 + (p.targetAlpha - 0.01) * ease;
+      }
+
+      // 基础飘动
+      p.x += p.vx * (1 + this.audioLevel * 2);
+      p.y += p.vy * (1 + this.audioLevel * 2);
+
+      // 低频脉动：大粒子缓慢偏移
+      if (this.bassLevel > 0.1) {
+        p.x += Math.sin(this.time * 0.8 + i) * this.bassLevel * 0.8;
+        p.y += Math.cos(this.time * 0.6 + i * 0.7) * this.bassLevel * 0.5;
+      }
+
+      // 距离放射源过远时淡出
+      if (p.sourceX !== undefined) {
+        const dx = p.x - p.sourceX;
+        const dy = p.y - p.sourceY;
+        const distSq = dx * dx + dy * dy;
+        const maxDriftSq = p.maxDrift * p.maxDrift;
+        if (distSq > maxDriftSq) {
+          p.life -= dt * 0.4;
+        }
+      }
+
+      // 环绕边界
+      if (p.x < -10) p.x = W + 10;
+      if (p.x > W + 10) p.x = -10;
+      if (p.y < -10) p.y = H + 10;
+      if (p.y > H + 10) p.y = -10;
+
+      // 闪烁
+      p.twinklePhase += p.twinkleSpeed * dt;
+
+      // 音频驱动粒子大小
+      const audioBoost = this.audioLevel * (1 + this.bassLevel * 1.5);
+      p.radius = p.baseRadius * (1 + audioBoost * 3);
+      p.radius = Math.min(p.radius, this.maxSize);
+    }
+  }
+
+  /** 检测节拍，生成涟漪 */
+  _checkBeat() {
+    const W = this.canvas.width || 1;
+    const H = this.canvas.height || 1;
+    // 高频→大涟漪+深色
+    if (this.trebleLevel > 0.15) {
+      if (Math.random() < this.trebleLevel * 0.8) {
+        this.ripples.push({
+          x: Math.random() * W,
+          y: Math.random() * H,
+          radius: 5,
+          maxRadius: 200 + this.trebleLevel * 300,
+          alpha: 0.5 + this.trebleLevel * 0.5,
+          speed: 100 + this.trebleLevel * 150,
+          freq: 'high',
+        });
+      }
+    }
+    // 低频→小涟漪+浅色
+    if (this.bassLevel > 0.15) {
+      if (Math.random() < this.bassLevel * 0.7) {
+        this.ripples.push({
+          x: Math.random() * W,
+          y: Math.random() * H,
+          radius: 3,
+          maxRadius: 80 + this.bassLevel * 120,
+          alpha: 0.25 + this.bassLevel * 0.25,
+          speed: 50 + this.bassLevel * 70,
+          freq: 'low',
+        });
+      }
+    }
+    // 中频→中等
+    if (this.audioLevel > 0.25) {
+      if (Math.random() < this.audioLevel * 0.3) {
+        this.ripples.push({
+          x: Math.random() * W,
+          y: Math.random() * H,
+          radius: 4,
+          maxRadius: 130 + this.audioLevel * 150,
+          alpha: 0.35 + this.audioLevel * 0.35,
+          speed: 70 + this.audioLevel * 100,
+          freq: 'mid',
+        });
+      }
+    }
+  }
+
+  /** 更新涟漪 */
+  _updateRipples(dt) {
+    for (let i = this.ripples.length - 1; i >= 0; i--) {
+      const r = this.ripples[i];
+      r.radius += r.speed * dt;
+      r.alpha *= 0.97;
+      if (r.radius > r.maxRadius || r.alpha < 0.01) {
+        this.ripples.splice(i, 1);
+      }
+    }
+  }
+
+  /** 绘制 */
+  draw(dt) {
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    if (!W || !H) return;
+
+    // 清空画布（透明背景，不fillRect）
+    this.ctx.clearRect(0, 0, W, H);
+
+    // 更新音频数据
+    this._updateAudio();
+    this._manageParticleCount();
+    this._updateParticles(dt);
+    this._checkBeat();
+    this._updateRipples(dt);
+
+    // 绘制涟漪（水波纹，高低频不同颜色和粗细）
+    for (const r of this.ripples) {
+      const fadeAlpha = r.alpha * (1 - r.radius / r.maxRadius);
+      if (fadeAlpha < 0.01) continue;
+      this.ctx.beginPath();
+      this.ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+      let color, lw;
+      if (r.freq === 'high') {
+        // 高频：亮紫（昼夜不同）
+        if (this.isNight) {
+          color = `rgba(180, 80, 240, ${fadeAlpha * 1.0})`;
+        } else {
+          color = `rgba(40, 120, 255, ${fadeAlpha * 1.0})`;
+        }
+        lw = 5 + fadeAlpha * 7;
+      } else if (r.freq === 'low') {
+        // 低频：淡紫/冰蓝
+        if (this.isNight) {
+          color = `rgba(200, 160, 255, ${fadeAlpha * 0.85})`;
+        } else {
+          color = `rgba(150, 210, 255, ${fadeAlpha * 0.85})`;
+        }
+        lw = 2.5 + fadeAlpha * 3.5;
+      } else {
+        // 中频：中紫/天蓝
+        if (this.isNight) {
+          color = `rgba(150, 100, 220, ${fadeAlpha * 0.95})`;
+        } else {
+          color = `rgba(90, 170, 255, ${fadeAlpha * 0.95})`;
+        }
+        lw = 3.5 + fadeAlpha * 5;
+      }
+      this.ctx.strokeStyle = color;
+      this.ctx.lineWidth = lw;
+      this.ctx.stroke();
+    }
+
+    // 绘制粒子
+    for (const p of this.particles) {
+      const twinkle = 0.5 + 0.5 * Math.sin(p.twinklePhase);
+      const alpha = p.alpha * twinkle * p.life * (0.3 + this.audioLevel * 0.7 + 0.3);
+      if (alpha < 0.02) continue;
+
+      const radius = Math.max(0.5, p.radius);
+
+      // 用径向渐变实现柔和光晕（加大扩散）
+      const grad = this.ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius * 4);
+      grad.addColorStop(0, `rgba(${p.r}, ${p.g}, ${p.b}, ${alpha})`);
+      grad.addColorStop(0.3, `rgba(${p.r}, ${p.g}, ${p.b}, ${alpha * 0.6})`);
+      grad.addColorStop(0.7, `rgba(${p.r}, ${p.g}, ${p.b}, ${alpha * 0.15})`);
+      grad.addColorStop(1, `rgba(${p.r}, ${p.g}, ${p.b}, 0)`);
+
+      this.ctx.beginPath();
+      this.ctx.arc(p.x, p.y, radius * 4, 0, Math.PI * 2);
+      this.ctx.fillStyle = grad;
+      this.ctx.fill();
+
+      // 粒子核心亮点（加粗）
+      this.ctx.beginPath();
+      this.ctx.arc(p.x, p.y, radius * 0.8, 0, Math.PI * 2);
+      this.ctx.fillStyle = `rgba(255, 255, 255, ${alpha * 0.8})`;
+      this.ctx.fill();
+    }
+  }
+
+  /** 调整Canvas尺寸 */
+  resize(w, h) {
+    const dpr = window.devicePixelRatio || 1;
+    this.canvas.width = w * dpr;
+    this.canvas.height = h * dpr;
+    this.canvas.style.width = w + 'px';
+    this.canvas.style.height = h + 'px';
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // 重置粒子位置到新范围
+    for (const p of this.particles) {
+      if (p.x > w) p.x = Math.random() * w;
+      if (p.y > h) p.y = Math.random() * h;
+    }
+  }
+
+  /** 设置外部驱动因子（窗帘开合度 0~1） */
+  setExternalBoost(boost) {
+    this.externalBoost = Math.max(0, Math.min(1, boost));
+  }
+
+  /** 切换昼夜模式 */
+  setNightMode(night) {
+    if (this.isNight === night) return;
+    this.isNight = night;
+    this.colors = night ? this.nightColors : this.dayColors;
+    // 更新现有粒子颜色（渐变过渡，这里直接随机重分配）
+    for (const p of this.particles) {
+      const colorIdx = Math.floor(Math.random() * this.colors.length);
+      const [r, g, b] = this.colors[colorIdx];
+      p.r = r; p.g = g; p.b = b;
+    }
+  }
+}
+
+// ============================================================
+//  主程序
+// ============================================================
+
+// ===== 配置 =====
+const COLS = 12;
+const MAIN_ROWS = 8, EXTRA_ROWS = 3, ROWS = MAIN_ROWS + EXTRA_ROWS;
+const G = 900, K_STRUCT = 500, K_SHEAR = 80, K_HOME = 15;
+const K_HORIZ = 50;
+const K_CORNER = 40, CORNER_RANGE = 100;  // 角落引力场：强度20，范围20px
+const DAMP_VEL = 14, REST_RATIO = 1.0;
+const MAX_DT = 0.033, SUBSTEPS = 4, MAX_VEL = 1800;
+
+// 回弹参数
+const K_HOME_OVERSHOOT = 6;
+const OVERSHOOT_DAMP = 15.0;
+
+const PINCH_DIST_THR = 0.50;
+const CLOSED_LATCH = 2, OPEN_LATCH = 6, LOST_FRAMES = 8;
+const GRAB_TOLERANCE = 160;
+
+const SENSITIVITY = 1.0, CURSOR_TAU = 0.15;
+
+let dualHandMode = false;  // 双手模式滞回状态
+let dualHandStableCount = 0; // 连续帧计数，用于稳定性判断
+
+// 微风扰动参数
+const BREEZE_AMP = 5.0;           // 风力基础幅度
+const BREEZE_FREQ = 0.5;          // 风的主频率
+const BREEZE_ROW_FACTOR = 0.8;    // 底部受风更大
+const BREEZE_VERTICAL = 2.0;      // 垂直方向风分量
+const GUST_CHANCE = 0.002;        // 每帧阵风概率
+const GUST_MULTIPLIER = 2.0;      // 阵风倍数
+
+// 窗帘碰撞参数
+const COLLISION_DAMPING = 0.4;    // 碰撞速度衰减
+const COLLISION_FRICTION = 0.8;   // 碰撞切向摩擦
+
+// 光感变化参数
+const LIGHT_MIN_BRIGHTNESS = 0.75; // 窗帘全关时亮度（提高，避免太暗）
+const LIGHT_MAX_BRIGHTNESS = 1.2;  // 窗帘全开时亮度（降低，不要太亮）
+const LIGHT_PARTICLE_BOOST = 1.5;  // 全开时粒子数量倍率
+
+// 昼夜切换
+let isNightMode = false;
+
+// ===== DOM =====
+const cam = document.getElementById('cam');
+const camInside = document.getElementById('camInside');
+const oceanInside = document.getElementById('oceanInside');
+const frame = document.getElementById('frame');
+const svg = document.getElementById('curtainSvg');
+const frameBorder = document.getElementById('frameBorder');
+const curtainOutline = document.getElementById('curtainOutline');
+const curtainLeft = document.getElementById('curtainLeft');
+const curtainRight = document.getElementById('curtainRight');
+const curtainFill = document.getElementById('curtainFill');
+const curtainFold = document.getElementById('curtainFold');
+const cursors = [document.getElementById('cursor0'), document.getElementById('cursor1')];
+const statusEl = document.getElementById('status');
+const guideEl = document.getElementById('guide');
+const startBtn = document.getElementById('startBtn');
+const audioCanvas = document.getElementById('audioCanvas');
+const uploadBtn = document.getElementById('uploadBtn');
+const videoInput = document.getElementById('videoInput');
+const bgMusic = document.getElementById('bgMusic');
+const musicBar = document.getElementById('musicBar');
+const musicPlayBtn = document.getElementById('musicPlayBtn');
+const musicNameEl = document.getElementById('musicName');
+const musicVolume = document.getElementById('musicVolume');
+const musicProgress = document.getElementById('musicProgress');
+const musicTime = document.getElementById('musicTime');
+const uploadMusicBtn = document.getElementById('uploadMusicBtn');
+const musicInput = document.getElementById('musicInput');
+const debug = location.search.includes('debug');
+
+// ===== 星空粒子系统 =====
+const starField = new StarField(audioCanvas);
+
+// ===== 状态 =====
+let frameRect = { left:0, top:0, width:0, height:0 };
+let nodes = [];
+let nodesInited = false;
+const grabbed = [-1, -1];
+const cursorPos = [{x:0,y:0,vis:false},{x:0,y:0,vis:false}];
+const cursorTarget = [{x:0,y:0,vis:false},{x:0,y:0,vis:false}];
+const closedCount = [0, 0];
+const openCount = [0, 0];
+const isClosed = [false, false];
+const handLost = [99, 99];
+
+// 鼠标/触摸回退
+let mouseGrabbed = -1;
+let mouseDown = false;
+let mousePos = {x: 0, y: 0};
+let hasCamera = false;
+
+// overshoot回弹状态
+const overshootPhase = new Float32Array(COLS * ROWS);
+
+let animTime = 0;
+
+// 光感状态
+let currentBrightness = LIGHT_MIN_BRIGHTNESS;
+let openRatio = 0;  // 窗帘开合度 0~1
+
+const idx = (r,c) => r*COLS + c;
+
+// ===== Frame & 网格 =====
+function updateFrameRect() {
+  const r = frame.getBoundingClientRect();
+  const oldW = frameRect.width, oldH = frameRect.height;
+  frameRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+  const cs = `position:absolute;left:${-r.left}px;top:${-r.top}px;width:${innerWidth}px;height:${innerHeight}px;object-fit:cover;`;
+  camInside.style.cssText = cs + 'transform:scaleX(-1);z-index:1;pointer-events:none;';
+  oceanInside.style.cssText = cs + 'z-index:2;pointer-events:none;';
+  svg.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`);
+  const pad = 1.5;
+  frameBorder.setAttribute('x', pad);
+  frameBorder.setAttribute('y', pad);
+  frameBorder.setAttribute('width', r.width - pad*2);
+  frameBorder.setAttribute('height', r.height - pad*2);
+
+  // 更新星空Canvas尺寸（全屏）
+  starField.resize(window.innerWidth, window.innerHeight);
+
+  if (!nodesInited) {
+    initNodes();
+    nodesInited = true;
+  } else if (oldW > 0 && oldH > 0 && (oldW !== r.width || oldH !== r.height)) {
+    const sx = r.width / oldW, sy = r.height / oldH;
+    for (const n of nodes) {
+      n.x0 *= sx; n.y0 *= sy;
+      n.x *= sx; n.y *= sy;
+      n.vx *= sx; n.vy *= sy;
+    }
+  }
+}
+
+function initNodes() {
+  nodes = [];
+  const W = frameRect.width, H = frameRect.height;
+  for (let r=0; r<ROWS; r++) {
+    for (let c=0; c<COLS; c++) {
+      // x0: 腰鼓形分布（顶部宽→中间窄→底部宽）
+      const rowT = r / (ROWS - 1);  // 0 to 1
+      // 定义关键点的半宽：顶部0.50, 腰部0.42(30%处), 底部0.65
+      let halfW;
+      if (rowT < 0.3) {
+        // 顶部到腰部：0.50 -> 0.42
+        halfW = 0.50 + (0.42 - 0.50) * (rowT / 0.3);
+      } else {
+        // 腰部到底部：0.42 -> 0.65
+        halfW = 0.42 + (0.65 - 0.42) * ((rowT - 0.3) / 0.7);
+      }
+      const x0 = (0.5 - halfW + c/(COLS-1) * 2 * halfW) * W;
+      
+      // y0: 前MAIN_ROWS行均匀分布，后EXTRA_ROWS行超出底部（垂坠）
+      let y0;
+      if (r < MAIN_ROWS) {
+        y0 = r / (MAIN_ROWS - 1) * H;
+      } else {
+        const extraT = (r - MAIN_ROWS + 1) / EXTRA_ROWS;  // 0.33, 0.67, 1.0
+        const extraHeight = H * 0.20;  // 额外下垂20%高度
+        y0 = H + extraT * extraHeight;
+      }
+      
+      nodes.push({ x0, y0, x:x0, y:y0, vx:0, vy:0, fixed: r===0, r0:r, c0:c });
+    }
+  }
+}
+
+// ===== 物理 =====
+const NB_STRUCT = [[-1,0],[1,0],[0,-1],[0,1]];
+const NB_SHEAR = [[-1,-1],[-1,1],[1,-1],[1,1]];
+
+function step(dt) {
+  dt = Math.min(dt, MAX_DT);
+  const sdt = dt / SUBSTEPS;
+  for (let s=0; s<SUBSTEPS; s++) physicsStep(sdt);
+  // 角落引力场：把最近的节点吸向四个角
+  applyCornerGravity();
+  applyGrab();
+}
+
+function applyCornerGravity() {
+  // 正在抓取时，跳过角落约束
+  if (grabbed[0] >= 0 || grabbed[1] >= 0 || mouseGrabbed >= 0) return;
+  
+  const W = frameRect.width, H = frameRect.height;
+  // 只处理底部两个角
+  const bottomCorners = [[0, H], [W, H]];
+  const range2 = CORNER_RANGE * CORNER_RANGE;
+  
+  for (const [cx, cy] of bottomCorners) {
+    let bestIdx = -1, bestD = Infinity;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      if (n.fixed) continue;
+      const dx = n.x - cx, dy = n.y - cy;
+      const d2 = dx*dx + dy*dy;
+      if (d2 < bestD && d2 < range2 * 4) {
+        bestD = d2;
+        bestIdx = i;
+      }
+    }
+    // 静止时：直接把节点拉到角落（向外溢出5px）
+    if (bestIdx >= 0) {
+      const n = nodes[bestIdx];
+      const overX = cx === 0 ? -5 : 5;
+      const overY = 5;
+      const targetX = cx + overX;
+      const targetY = cy + overY;
+      n.x += (targetX - n.x) * 0.3;
+      n.y += (targetY - n.y) * 0.3;
+      n.vx *= 0.5;
+      n.vy *= 0.5;
+    }
+  }
+}
+
+const GRAB_RADIUS = 3;
+function applyGrab() {
+  for (let h=0; h<2; h++) {
+    if (grabbed[h] >= 0) {
+      const n = nodes[grabbed[h]];
+      const gr = n.r0, gc = n.c0;
+      const cx = cursorPos[h].x - frameRect.left;
+      const cy = cursorPos[h].y - frameRect.top;
+      const dx = cx - n.x, dy = cy - n.y;
+      n.x = cx; n.y = cy; n.vx = 0; n.vy = 0;
+      for (let dr = -GRAB_RADIUS; dr <= GRAB_RADIUS; dr++) {
+        for (let dc = -GRAB_RADIUS; dc <= GRAB_RADIUS; dc++) {
+          if (dr === 0 && dc === 0) continue;
+          const nr = gr + dr, nc = gc + dc;
+          if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) continue;
+          const ni = idx(nr, nc);
+          if (nodes[ni].fixed) continue;
+          const dist = Math.sqrt(dr*dr + dc*dc);
+          const influence = Math.max(0, 1 - dist / (GRAB_RADIUS + 0.5));
+          nodes[ni].x += dx * influence * 0.55;
+          nodes[ni].y += dy * influence * 0.55;
+        }
+      }
+    }
+  }
+  if (mouseGrabbed >= 0) {
+    const n = nodes[mouseGrabbed];
+    const gr = n.r0, gc = n.c0;
+    const cx = mousePos.x - frameRect.left;
+    const cy = mousePos.y - frameRect.top;
+    const dx = cx - n.x, dy = cy - n.y;
+    n.x = cx; n.y = cy; n.vx = 0; n.vy = 0;
+    for (let dr = -GRAB_RADIUS; dr <= GRAB_RADIUS; dr++) {
+      for (let dc = -GRAB_RADIUS; dc <= GRAB_RADIUS; dc++) {
+        if (dr === 0 && dc === 0) continue;
+        const nr = gr + dr, nc = gc + dc;
+        if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) continue;
+        const ni = idx(nr, nc);
+        if (nodes[ni].fixed) continue;
+        const dist = Math.sqrt(dr*dr + dc*dc);
+        const influence = Math.max(0, 1 - dist / (GRAB_RADIUS + 0.5));
+        nodes[ni].x += dx * influence * 0.55;
+        nodes[ni].y += dy * influence * 0.55;
+      }
+    }
+  }
+}
+
+function physicsStep(dt) {
+  const W = frameRect.width, H = frameRect.height;
+  const restY = H / (ROWS-1) * REST_RATIO;
+  const restX = W / (COLS-1) * REST_RATIO;
+  const restDiag = Math.hypot(restX, restY);
+  const fxArr = new Float32Array(nodes.length);
+  const fyArr = new Float32Array(nodes.length);
+  animTime += dt;
+
+  for (let r=0; r<ROWS; r++) {
+    for (let c=0; c<COLS; c++) {
+      const i = idx(r,c);
+      const n = nodes[i];
+      if (n.fixed) continue;
+      let fx = 0, fy = G;
+
+      // 竖向弹簧力（强，维持竖条刚度）
+      for (const [dr, dc] of [[-1,0],[1,0]]) {
+        const nr = r+dr, nc = c+dc;
+        if (nr<0||nr>=ROWS||nc<0||nc>=COLS) continue;
+        const m = nodes[idx(nr, nc)];
+        const dx = m.x - n.x, dy = m.y - n.y;
+        const d = Math.hypot(dx, dy) || 0.0001;
+        const f = K_STRUCT * (d - restY) / d;
+        fx += f * dx; fy += f * dy;
+      }
+      // 横向弹簧力（弱，只保持条间微弱联系）
+      for (const [dr, dc] of [[0,-1],[0,1]]) {
+        const nr = r+dr, nc = c+dc;
+        if (nr<0||nr>=ROWS||nc<0||nc>=COLS) continue;
+        const m = nodes[idx(nr, nc)];
+        const dx = m.x - n.x, dy = m.y - n.y;
+        const d = Math.hypot(dx, dy) || 0.0001;
+        const f = K_HORIZ * (d - restX) / d;
+        fx += f * dx; fy += f * dy;
+      }
+      // 对角剪切弹簧力（防止菱形变形，抗下垂关键）
+      for (const [dr, dc] of NB_SHEAR) {
+        const nr = r+dr, nc = c+dc;
+        if (nr<0||nr>=ROWS||nc<0||nc>=COLS) continue;
+        const m = nodes[idx(nr, nc)];
+        const dx = m.x - n.x, dy = m.y - n.y;
+        const d = Math.hypot(dx, dy) || 0.0001;
+        const f = K_SHEAR * (d - restDiag) / d;
+        fx += f * dx; fy += f * dy;
+      }
+
+      // 阻尼
+      fx -= DAMP_VEL * n.vx;
+      fy -= DAMP_VEL * n.vy;
+
+      // 回家力
+      fx += K_HOME * (n.x0 - n.x);
+      fy += K_HOME * (n.y0 - n.y);
+
+      // overshoot回弹力
+      if (overshootPhase[i] > 0) {
+        const phase = overshootPhase[i];
+        const overshootOffset = Math.sin(phase) * Math.exp(-phase * 0.5) * 40;
+        fy += K_HOME_OVERSHOOT * (n.y0 + overshootOffset - n.y) / (1 + OVERSHOOT_DAMP);
+        overshootPhase[i] += dt * 6;
+        if (overshootPhase[i] > Math.PI * 3) overshootPhase[i] = 0;
+      }
+
+      // 微风扰动（增强版：多频率叠加 + 阵风 + 垂直分量）
+      if (r > 0) {
+        const rowFactor = (r / (ROWS - 1)) * BREEZE_ROW_FACTOR;
+        // 基础风：低频大波浪
+        const baseWind = Math.sin(animTime * BREEZE_FREQ * 2 * Math.PI + c * 0.4 + r * 0.2);
+        // 中频风：细节波动
+        const midWind = 0.5 * Math.sin(animTime * BREEZE_FREQ * 3.7 * Math.PI + c * 0.8 + r * 0.5);
+        // 高频风：细碎抖动
+        const highWind = 0.25 * Math.sin(animTime * BREEZE_FREQ * 7.3 * Math.PI + c * 1.5 + r * 1.1);
+
+        let windStrength = (baseWind + midWind + highWind) * BREEZE_AMP * rowFactor;
+
+        // 阵风效果（随机突然增强）
+        if (Math.random() < GUST_CHANCE) {
+          windStrength *= GUST_MULTIPLIER;
+        }
+
+        fx += windStrength;
+
+        // 垂直方向风分量（轻微上下浮动）
+        const verticalWind = BREEZE_VERTICAL * rowFactor *
+          Math.sin(animTime * BREEZE_FREQ * 1.1 * Math.PI + c * 0.6 + r * 0.3) *
+          Math.cos(animTime * BREEZE_FREQ * 0.5 * Math.PI + c * 0.3);
+        fy += verticalWind;
+      }
+
+      fxArr[i] = fx; fyArr[i] = fy;
+    }
+  }
+
+  for (let i=0; i<nodes.length; i++) {
+    const n = nodes[i];
+    if (n.fixed) { n.x = n.x0; n.y = n.y0; n.vx = 0; n.vy = 0; continue; }
+    n.vx += fxArr[i] * dt;
+    n.vy += fyArr[i] * dt;
+    const v2 = n.vx*n.vx + n.vy*n.vy;
+    if (v2 > MAX_VEL*MAX_VEL) {
+      const sc = MAX_VEL / Math.sqrt(v2);
+      n.vx *= sc; n.vy *= sc;
+    }
+    n.x += n.vx * dt;
+    n.y += n.vy * dt;
+    if (n.y > H) { n.y = H; if (n.vy > 0) n.vy = 0; }
+    if (n.y < 0) { n.y = 0; if (n.vy < 0) n.vy = 0; }
+
+    // 左右边界碰撞（动态反弹，不是固定）
+    if (n.x < 0) {
+      n.x = 0;
+      if (n.vx < 0) {
+        n.vx = -n.vx * COLLISION_DAMPING;  // 法向反弹+衰减
+        n.vy *= COLLISION_FRICTION;         // 切向摩擦
+      }
+    }
+    if (n.x > W) {
+      n.x = W;
+      if (n.vx > 0) {
+        n.vx = -n.vx * COLLISION_DAMPING;
+        n.vy *= COLLISION_FRICTION;
+      }
+    }
+
+    // 保持在合理范围内（防止飞出太远）
+    if (n.x < -W*0.15) { n.x = -W*0.15; n.vx = 0; }
+    if (n.x > W*1.15) { n.x = W*1.15; n.vx = 0; }
+  }
+
+  // 只有顶行固定
+}
+
+// ===== 渲染 =====
+function smoothPath(pts) {
+  if (pts.length < 2) return '';
+  let d = `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`;
+  for (let i=1; i<pts.length-1; i++) {
+    const cp = pts[i], next = pts[i+1];
+    const mx = (cp.x + next.x)/2, my = (cp.y + next.y)/2;
+    d += ` Q ${cp.x.toFixed(2)} ${cp.y.toFixed(2)} ${mx.toFixed(2)} ${my.toFixed(2)}`;
+  }
+  const last = pts[pts.length-1];
+  d += ` L ${last.x.toFixed(2)} ${last.y.toFixed(2)}`;
+  return d;
+}
+
+function smoothClosedPath(pts) {
+  if (pts.length < 3) return '';
+  const len = pts.length;
+  let d = `M ${((pts[0].x + pts[1].x)/2).toFixed(2)} ${((pts[0].y + pts[1].y)/2).toFixed(2)}`;
+  for (let i = 1; i < len; i++) {
+    const cur = pts[i % len];
+    const next = pts[(i + 1) % len];
+    const mx = (cur.x + next.x) / 2, my = (cur.y + next.y) / 2;
+    d += ` Q ${cur.x.toFixed(2)} ${cur.y.toFixed(2)} ${mx.toFixed(2)} ${my.toFixed(2)}`;
+  }
+  d += ' Z';
+  return d;
+}
+
+function smoothClipPts(pts, ox, oy) {
+  if (pts.length < 3) return '';
+  const len = pts.length;
+  const f = (v) => v.toFixed(2);
+  let d = `M ${f((pts[0].x+ox + pts[1].x+ox)/2)} ${f((pts[0].y+oy + pts[1].y+oy)/2)}`;
+  for (let i = 1; i < len; i++) {
+    const cur = pts[i % len], next = pts[(i + 1) % len];
+    const mx = (cur.x+ox + next.x+ox)/2, my = (cur.y+oy + next.y+oy)/2;
+    d += ` Q ${f(cur.x+ox)} ${f(cur.y+oy)} ${f(mx)} ${f(my)}`;
+  }
+  d += ' Z';
+  return d;
+}
+
+function buildPaths() {
+  // ===== 第一步：构建顺时针 perimeter（克隆数据，不污染物理节点） =====
+  // TL(0,0) → TR(0,COLS-1) → BR(ROWS-1,COLS-1) → BL(ROWS-1,0) → TL
+  // 无重复角点
+  const peri = [];
+  const cornerIndices = new Set();
+
+  // Top edge: (0,0) → (0,COLS-1)
+  const iTL = peri.length; cornerIndices.add(iTL); // 固定左上角
+  for (let c = 0; c < COLS; c++) {
+    const n = nodes[idx(0, c)];
+    peri.push({ x: n.x, y: n.y });
+  }
+  const iTR = COLS - 1; cornerIndices.add(iTR); // 固定右上角
+
+  // Right edge (excl TR): (1,COLS-1) → (ROWS-2,COLS-1)
+  for (let r = 1; r < ROWS - 1; r++) {
+    const n = nodes[idx(r, COLS - 1)];
+    peri.push({ x: n.x, y: n.y });
+  }
+
+  // Bottom-right corner（不固定，允许平滑）
+  {
+    const n = nodes[idx(ROWS - 1, COLS - 1)];
+    peri.push({ x: n.x, y: n.y });
+  }
+
+  // Bottom edge (excl BR & BL): (ROWS-1,COLS-2) → (ROWS-1,1)
+  for (let c = COLS - 2; c >= 1; c--) {
+    const n = nodes[idx(ROWS - 1, c)];
+    peri.push({ x: n.x, y: n.y });  // 先不加波浪偏移，等平滑后再加
+  }
+
+  // Bottom-left corner（不固定，允许平滑）
+  {
+    const n = nodes[idx(ROWS - 1, 0)];
+    peri.push({ x: n.x, y: n.y });
+  }
+
+  // Left edge (excl BL & TL): (ROWS-2,0) → (1,0)
+  for (let r = ROWS - 2; r >= 1; r--) {
+    const n = nodes[idx(r, 0)];
+    peri.push({ x: n.x, y: n.y });
+  }
+
+  const pn = peri.length; // = 2*COLS + 2*(ROWS-2)
+
+  // ===== 第二步：Laplacian 平滑（仅固定 TL/TR，其余全部参与平滑） =====
+  const fixedCorners = new Set([iTL, iTR]);
+  const sw = 0.45;
+  for (let pass = 0; pass < 5; pass++) {
+    const snap = peri.map(p => ({ x: p.x, y: p.y }));
+    for (let i = 0; i < pn; i++) {
+      if (fixedCorners.has(i)) continue;
+      const prev = snap[(i - 1 + pn) % pn];
+      const next = snap[(i + 1) % pn];
+      const avgX = (prev.x + next.x) / 2;
+      const avgY = (prev.y + next.y) / 2;
+      peri[i].x = peri[i].x * (1 - sw) + avgX * sw;
+      peri[i].y = peri[i].y * (1 - sw) + avgY * sw;
+    }
+  }
+
+  // ===== 第三步：从 peri 切片构建各条路径 =====
+  // Top: peri[0..COLS-1]
+  const topSmooth = peri.slice(0, COLS);
+  // Right: peri[COLS-1 .. COLS-1 + ROWS-1]
+  const rightSmooth = peri.slice(COLS - 1, COLS + ROWS - 1);
+  // Bottom: peri[COLS+ROWS-2 .. COLS+ROWS-2 + COLS-1] (reversed to left→right)
+  const bottomSmooth = peri.slice(COLS + ROWS - 2, 2 * COLS + ROWS - 2).reverse();
+  // Left: TL → (1,0) → ... → (ROWS-2,0) → BL (reversed from peri's BL→TL order)
+  const leftSmooth = [peri[0]].concat(peri.slice(2 * COLS + ROWS - 2).reverse());
+
+  // 设置所有路径
+  curtainOutline.setAttribute('d', smoothPath(bottomSmooth));
+  curtainLeft.setAttribute('d', smoothPath(leftSmooth));
+  curtainRight.setAttribute('d', smoothPath(rightSmooth));
+  const fillD = smoothClosedPath(peri);
+  curtainFill.setAttribute('d', fillD);
+  curtainFold.setAttribute('d', fillD);
+
+  // ===== clip-path =====
+  const ox = frameRect.left, oy = frameRect.top;
+  const fw = frameRect.width, fh = frameRect.height;
+
+  const outerL = ox.toFixed(2);
+  const outerR = (fw + ox).toFixed(2);
+  const outerT = oy.toFixed(2);
+  const outerB = (fh + oy).toFixed(2);
+
+  let oceanClip = `M ${outerL} ${outerT} L ${outerR} ${outerT} L ${outerR} ${outerB} L ${outerL} ${outerB} Z `;
+  // clip-path 需要逆时针方向（外框顺时针 + 内轮廓逆时针 = 窗帘以外区域）
+  const ccwPeri = [...peri].reverse();
+  oceanClip += smoothClipPts(ccwPeri, ox, oy);
+
+  const ocp = `path('${oceanClip}')`;
+  oceanInside.style.clipPath = ocp;
+  oceanInside.style.webkitClipPath = ocp;
+
+  // 摄像头全帧显示，不裁剪
+  camInside.style.clipPath = 'none';
+  camInside.style.webkitClipPath = 'none';
+
+  // 光感变化：根据窗帘开合度调整亮度
+  updateLighting();
+}
+
+// ===== 光感与昼夜系统 =====
+function updateLighting() {
+  // 计算窗帘开合度（底部节点平均Y位置）
+  let totalY = 0;
+  const H = frameRect.height;
+  for (let c=0; c<COLS; c++) {
+    totalY += nodes[idx(ROWS-1, c)].y;
+  }
+  const avgBottomY = totalY / COLS;
+
+  // 开合比例：底部越靠上（Y越小），开得越大
+  // 底部在H时完全关闭（0），底部在0时完全打开（1）
+  let rawOpenRatio = Math.max(0, Math.min(1, 1 - avgBottomY / H));
+
+  // 非线性映射：用平方根让低开合度时不会太暗
+  openRatio = Math.sqrt(rawOpenRatio);
+
+  // 目标亮度
+  const targetBrightness = LIGHT_MIN_BRIGHTNESS + (LIGHT_MAX_BRIGHTNESS - LIGHT_MIN_BRIGHTNESS) * openRatio;
+
+  // 平滑过渡
+  currentBrightness += (targetBrightness - currentBrightness) * 0.08;
+
+  // 应用亮度到海洋视频
+  let brightness = currentBrightness;
+  let filterStr = '';
+
+  if (isNightMode) {
+    // 夜晚：降亮 + 提对比度（月光反射）+ 偏深蓝色
+    brightness *= 0.5;
+    filterStr = `brightness(${brightness.toFixed(3)}) contrast(1.35) saturate(0.5) hue-rotate(30deg)`;
+  } else {
+    // 白天
+    filterStr = `brightness(${brightness.toFixed(3)}) saturate(1.05)`;
+  }
+
+  oceanInside.style.filter = filterStr;
+  oceanInside.style.webkitFilter = filterStr;
+
+  // 更新星空粒子的外部驱动因子
+  starField.setExternalBoost(openRatio);
+}
+
+// 切换昼夜模式
+function toggleDayNight() {
+  isNightMode = !isNightMode;
+  starField.setNightMode(isNightMode);
+  const btn = document.getElementById('dayNightBtn');
+  btn.textContent = isNightMode ? '☀️' : '🌙';
+
+  // 背景色切换
+  document.body.style.transition = 'background-color 1.5s ease';
+  document.body.style.backgroundColor = isNightMode ? '#0a0a1a' : '#000';
+}
+
+// ===== 手势识别 =====
+function dist3(a, b) {
+  const dx = a.x-b.x, dy = a.y-b.y, dz = (a.z||0)-(b.z||0);
+  return Math.sqrt(dx*dx + dy*dy + dz*dz);
+}
+
+function isFingersClosed(lm) {
+  // 双保险：四指并拢 OR 拇指捏合，任一满足即判定闭合
+  const palmW = dist3(lm[5], lm[17]);
+  if (palmW < 1e-6) return false;
+
+  // 方法A：四指相邻指尖间距（食8-中12、中12-无名16、无名16-小20）
+  const tips4 = [8, 12, 16, 20];
+  let totalDist4 = 0;
+  for (let i = 0; i < 3; i++) totalDist4 += dist3(lm[tips4[i]], lm[tips4[i+1]]);
+  const closed4 = (totalDist4 / 3) < PINCH_DIST_THR * 0.6 * palmW;
+
+  // 方法B：拇指尖(4)到食指尖(8)和中指尖(12)的距离
+  const d_thumb_index = dist3(lm[4], lm[8]);
+  const d_thumb_middle = dist3(lm[4], lm[12]);
+  const closedPinch = (d_thumb_index + d_thumb_middle) / 2 < PINCH_DIST_THR * 0.85 * palmW;
+
+  return closed4 || closedPinch;
+}
+
+// ===== 抓取 =====
+function findGrabNode(cx, cy, exclude) {
+  if (cx < -10 || cx > frameRect.width + 10) return -1;
+  if (cy < -GRAB_TOLERANCE || cy > frameRect.height + GRAB_TOLERANCE) return -1;
+  let best = -1, bestD = Infinity;
+  for (let i=0; i<nodes.length; i++) {
+    if (i === exclude) continue;
+    const n = nodes[i];
+    if (n.fixed) continue;
+    const dx = n.x - cx, dy = n.y - cy;
+    const d = dx*dx + dy*dy;
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  return best;
+}
+
+// ===== 触发overshoot回弹 =====
+function triggerOvershoot(nodeIndex) {
+  if (nodeIndex >= 0 && nodeIndex < overshootPhase.length) {
+    overshootPhase[nodeIndex] = 0.01;
+    const r = Math.floor(nodeIndex / COLS);
+    const c = nodeIndex % COLS;
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -2; dc <= 2; dc++) {
+        const nr = r + dr, nc = c + dc;
+        if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) {
+          const ni = idx(nr, nc);
+          if (ni !== nodeIndex && !nodes[ni].fixed) {
+            overshootPhase[ni] = Math.max(overshootPhase[ni], 0.01);
+          }
+        }
+      }
+    }
+  }
+}
+
+// ===== MediaPipe =====
+let landmarker = null;
+
+async function initHand() {
+  // 模型文件：优先从CDN加载，失败则尝试本地static目录
+  const MODEL_CDN = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+  const MODEL_LOCAL = './hand_landmarker.task';
+
+  const fs = await FilesetResolver.forVisionTasks(
+    'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+  );
+
+  // 尝试CDN加载，失败则fallback到本地
+  try {
+    landmarker = await HandLandmarker.createFromOptions(fs, {
+      baseOptions: { modelAssetPath: MODEL_CDN },
+      numHands: 2,
+      runningMode: 'VIDEO',
+    });
+    console.log('手势模型从CDN加载成功');
+  } catch (e) {
+    console.warn('CDN加载模型失败，尝试本地文件：', e.message);
+    try {
+      landmarker = await HandLandmarker.createFromOptions(fs, {
+        baseOptions: { modelAssetPath: MODEL_LOCAL },
+        numHands: 2,
+        runningMode: 'VIDEO',
+      });
+      console.log('手势模型从本地加载成功');
+    } catch (e2) {
+      console.error('本地加载模型也失败：', e2.message);
+      throw new Error('无法加载手势识别模型');
+    }
+  }
+}
+
+async function initCam() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: 1280, height: 720, facingMode: 'user' },
+      audio: false,
+    });
+    cam.srcObject = stream;
+    camInside.srcObject = stream;
+    await new Promise(res => cam.onloadedmetadata = res);
+    await cam.play();
+    await camInside.play();
+    hasCamera = true;
+  } catch (e) {
+    console.warn('摄像头不可用，切换到鼠标/触摸模式：', e.message);
+    hasCamera = false;
+    cam.style.display = 'none';
+    camInside.style.display = 'none';
+    const frameEl = document.getElementById('frame');
+    frameEl.style.width = '100vw';
+    frameEl.style.height = '100vh';
+    oceanInside.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;z-index:2;pointer-events:none;';
+  }
+}
+
+function getHandKey(hd) {
+  if (!hd || !hd[0]) return -1;
+  return hd[0].categoryName === 'Left' ? 0 : 1;
+}
+
+// landmark 时序平滑（减少 MediaPipe 逐帧抖动）
+let prevSmoothed = [null, null];  // 上一帧平滑后的 landmarks，按屏幕位置索引
+const LM_SMOOTH_ALPHA = 0.4;      // 平滑系数：越小越平滑（0.3=很平滑但延迟大，0.6=灵敏但抖）
+
+function smoothLandmarks(rawLandmarks, slotIdx) {
+  if (!prevSmoothed[slotIdx]) {
+    prevSmoothed[slotIdx] = rawLandmarks.map(p => ({x: p.x, y: p.y, z: p.z||0}));
+    return prevSmoothed[slotIdx];
+  }
+  const prev = prevSmoothed[slotIdx];
+  const smoothed = [];
+  for (let i = 0; i < rawLandmarks.length; i++) {
+    smoothed.push({
+      x: prev[i].x + LM_SMOOTH_ALPHA * (rawLandmarks[i].x - prev[i].x),
+      y: prev[i].y + LM_SMOOTH_ALPHA * (rawLandmarks[i].y - prev[i].y),
+      z: (prev[i].z||0) + LM_SMOOTH_ALPHA * ((rawLandmarks[i].z||0) - (prev[i].z||0))
+    });
+  }
+  prevSmoothed[slotIdx] = smoothed;
+  return smoothed;
+}
+
+// 手掌中心（去重距离阈值：两只检测手若中心距 < 15% 屏幕宽，视为同一只手）
+function processFrame(now) {
+  if (!landmarker || cam.readyState < 2) return;
+  let result;
+  try { result = landmarker.detectForVideo(cam, now); }
+  catch (e) { return; }
+
+  const seenHand = [false, false];
+
+  if (result.landmarks && result.landmarks.length > 0) {
+    // 收集所有检测到的手，按视觉屏幕位置排序后分配光标
+    const detections = [];
+    const vw = cam.videoWidth || innerWidth;
+    const vh = cam.videoHeight || innerHeight;
+    const vAspect = vw / vh;
+    const sAspect = innerWidth / innerHeight;
+    let drawW, drawH, offsetX = 0, offsetY = 0;
+    if (vAspect > sAspect) {
+      drawH = innerHeight; drawW = drawH * vAspect;
+      offsetX = (innerWidth - drawW) / 2;
+    } else {
+      drawW = innerWidth; drawH = drawW / vAspect;
+      offsetY = (innerHeight - drawH) / 2;
+    }
+    const scaleX = drawW / vw;
+    const scaleY = drawH / vh;
+
+    for (let i = 0; i < result.landmarks.length; i++) {
+      const lm = result.landmarks[i];
+      // landmark 归一化坐标 → 屏幕像素（考虑 cover 裁切 + CSS scaleX(-1) 镜像）
+      const screenX = offsetX + (vw - lm[8].x * vw) * scaleX;
+      const screenY = offsetY + lm[8].y * vh * scaleY;
+      detections.push({ lm, screenX, screenY });
+    }
+    // 按屏幕 X 排序：左 → 右
+    detections.sort((a, b) => a.screenX - b.screenX);
+    // 分配：最左的检测 → key 0（左手光标），最右 → key 1（右手光标）
+    let assigned = detections.slice(0, 2);
+    // 双手太近时只激活一个光标，带滞回 + 稳定性要求
+    if (assigned.length >= 2) {
+      const dx = assigned[1].screenX - assigned[0].screenX;
+      const dy = assigned[1].screenY - assigned[0].screenY;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      const mergeThr = 0.12;   // 合并阈值
+      const splitThr = 0.20;   // 分离阈值
+      if (dist < innerWidth * mergeThr) {
+        // 距离很近 → 倾向合并
+        dualHandStableCount = Math.max(0, dualHandStableCount - 1);
+        if (dualHandStableCount <= -3) {
+          dualHandMode = false;
+        }
+      } else if (dist > innerWidth * splitThr) {
+        // 距离较远 → 倾向分离
+        dualHandStableCount = Math.min(3, dualHandStableCount + 1);
+        if (dualHandStableCount >= 3) {
+          dualHandMode = true;
+        }
+      }
+      // 应用当前模式
+      if (!dualHandMode) {
+        assigned = [assigned[0]];
+      }
+    } else {
+      dualHandMode = false;
+      dualHandStableCount = 0;
+    }
+
+    for (let ai = 0; ai < assigned.length; ai++) {
+      const { lm: rawLm, screenX: rawScreenX, screenY: rawScreenY } = assigned[ai];
+      // 对 landmark 做时序平滑，减少逐帧抖动
+      const lm = smoothLandmarks(rawLm, ai);
+      const key = ai; // 0=左, 1=右
+      seenHand[key] = true;
+      handLost[key] = 0;
+
+      // 使用已计算的视频边界和缩放
+      const lmScreenX = offsetX + (vw - lm[8].x * vw) * scaleX;
+      const lmScreenY = offsetY + lm[8].y * vh * scaleY;
+      const cxNew = innerWidth/2 + (lmScreenX - innerWidth/2) * SENSITIVITY;
+      const cyNew = innerHeight/2 + (lmScreenY - innerHeight/2) * SENSITIVITY;
+      cursorTarget[key].x = cxNew;
+      cursorTarget[key].y = cyNew;
+      cursorTarget[key].vis = true;
+
+      // 手势检测用原始 landmark（避免平滑滞后导致检测失败）
+      const closed = isFingersClosed(rawLm);
+      if (closed) { closedCount[key]++; openCount[key] = 0; }
+      else { openCount[key]++; closedCount[key] = 0; }
+
+      const wasClosed = isClosed[key];
+      if (!wasClosed && closedCount[key] >= CLOSED_LATCH) {
+        isClosed[key] = true;
+        const cx = cursorPos[key].x - frameRect.left;
+        const cy = cursorPos[key].y - frameRect.top;
+        const ni = findGrabNode(cx, cy, grabbed[1-key]);
+        if (ni >= 0) grabbed[key] = ni;
+      } else if (wasClosed && openCount[key] >= OPEN_LATCH) {
+        isClosed[key] = false;
+        if (grabbed[key] >= 0) triggerOvershoot(grabbed[key]);
+        grabbed[key] = -1;
+      }
+    }
+  }
+
+  for (let h=0; h<2; h++) {
+    if (!seenHand[h]) {
+      handLost[h]++;
+      // 手消失后等满 LOST_FRAMES 才释放抓取，容忍短暂漏检
+      if (handLost[h] >= LOST_FRAMES && grabbed[h] >= 0) {
+        triggerOvershoot(grabbed[h]);
+        grabbed[h] = -1;
+      }
+      if (handLost[h] >= LOST_FRAMES) {
+        isClosed[h] = false;
+        cursorTarget[h].vis = false;
+        closedCount[h] = 0;
+        openCount[h] = 0;
+      }
+    }
+  }
+}
+
+// ===== 鼠标/触摸回退 =====
+function findMouseGrabNode(clientX, clientY) {
+  const cx = clientX - frameRect.left;
+  const cy = clientY - frameRect.top;
+  let best = -1, bestD = Infinity;
+  for (let c=1; c<COLS-1; c++) {
+    for (let r=ROWS-3; r<ROWS; r++) {
+      const n = nodes[idx(r, c)];
+      const dx = n.x - cx, dy = n.y - cy;
+      const d = dx*dx + dy*dy;
+      const tolerance = GRAB_TOLERANCE * 2;
+      if (d < tolerance * tolerance && d < bestD) {
+        bestD = d; best = idx(r, c);
+      }
+    }
+  }
+  if (best < 0) best = findGrabNode(cx, cy, -1);
+  return best;
+}
+
+function onPointerDown(e) {
+  if (hasCamera) return;
+  mouseDown = true;
+  mousePos = { x: e.clientX, y: e.clientY };
+  mouseGrabbed = findMouseGrabNode(e.clientX, e.clientY);
+}
+
+function onPointerMove(e) {
+  if (!mouseDown || mouseGrabbed < 0) return;
+  mousePos = { x: e.clientX, y: e.clientY };
+}
+
+function onPointerUp() {
+  if (mouseGrabbed >= 0) triggerOvershoot(mouseGrabbed);
+  mouseDown = false;
+  mouseGrabbed = -1;
+}
+
+// 统一使用pointer事件（兼容鼠标和触摸）
+document.addEventListener('pointerdown', onPointerDown);
+document.addEventListener('pointermove', onPointerMove);
+document.addEventListener('pointerup', onPointerUp);
+document.addEventListener('pointercancel', onPointerUp);
+
+// ===== 光标 =====
+function updateCursors(dt) {
+  const a = 1 - Math.exp(-dt / CURSOR_TAU);
+  for (let h=0; h<2; h++) {
+    if (cursorTarget[h].vis) {
+      if (!cursorPos[h].vis) {
+        cursorPos[h].x = cursorTarget[h].x;
+        cursorPos[h].y = cursorTarget[h].y;
+      } else {
+        cursorPos[h].x += (cursorTarget[h].x - cursorPos[h].x) * a;
+        cursorPos[h].y += (cursorTarget[h].y - cursorPos[h].y) * a;
+      }
+      cursorPos[h].vis = true;
+      cursors[h].style.display = '';
+      cursors[h].style.left = cursorPos[h].x + 'px';
+      cursors[h].style.top = cursorPos[h].y + 'px';
+      cursors[h].classList.toggle('active', isClosed[h]);
+    } else {
+      cursorPos[h].vis = false;
+      cursors[h].style.display = 'none';
+      cursors[h].classList.remove('active');
+    }
+  }
+}
+
+// ===== 主循环 =====
+let lastT = performance.now();
+function loop() {
+  const now = performance.now();
+  const dt = Math.min((now - lastT) / 1000, 0.05);
+  lastT = now;
+  if (hasCamera) processFrame(now);
+  updateCursors(dt);
+  step(dt);
+  buildPaths();
+  // 绘制星空粒子
+  starField.draw(dt);
+  if (debug) {
+    statusEl.textContent = `closed:${isClosed[0]?1:0}/${isClosed[1]?1:0} grab:${grabbed[0]}/${grabbed[1]} mouse:${mouseGrabbed} cam:${hasCamera?1:0} audio:${starField.audioLevel.toFixed(2)}`;
+  }
+  requestAnimationFrame(loop);
+}
+
+window.addEventListener('resize', updateFrameRect);
+
+// ===== 启动 =====
+startBtn.addEventListener('click', async () => {
+  guideEl.classList.add('hidden');
+  const loadingEl = document.getElementById('loading');
+
+  try {
+    // 初始化摄像头（可失败）
+    await initCam();
+    // 初始化手势识别（需要摄像头）
+    if (hasCamera) {
+      try { await initHand(); } catch (e) {
+        console.warn('手势识别初始化失败，将回退到触摸/鼠标模式：', e.message);
+        hasCamera = false;
+      }
+    }
+    // 初始化音频可视化（音乐驱动+麦克风可选）
+    await starField.initAudio(bgMusic);
+    bgMusic.crossOrigin = 'anonymous';
+    bgMusic.src = './default.mp3';
+    bgMusic.volume = 0.6;
+
+    updateFrameRect();
+    if (loadingEl) loadingEl.remove();
+    uploadBtn.classList.remove('hidden');
+    musicBar.classList.remove('hidden');
+
+    // 自动设置昼夜模式
+    autoSetDayNight();
+
+    // 自动播放音乐（需用户交互后）
+    try { await bgMusic.play(); musicPlayBtn.textContent = '⏸'; musicNameEl.classList.add('playing'); }
+    catch (e) { console.warn('自动播放被阻止，需手动点击播放'); }
+    requestAnimationFrame(loop);
+  } catch (e) {
+    if (loadingEl) loadingEl.textContent = '启动失败：' + (e.message || e);
+    console.error(e);
+  }
+});
+
+// 视频上传逻辑
+uploadBtn.addEventListener('click', () => videoInput.click());
+videoInput.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  const oceanVid = document.getElementById('oceanInside');
+  oceanVid.src = url;
+  oceanVid.load();
+  oceanVid.play();
+  videoInput.value = '';
+});
+
+// 音乐播放控制
+musicPlayBtn.addEventListener('click', async () => {
+  if (starField.audioCtx && starField.audioCtx.state === 'suspended') {
+    await starField.audioCtx.resume();
+  }
+  if (bgMusic.paused) {
+    try {
+      await bgMusic.play();
+      musicPlayBtn.textContent = '⏸';
+      musicNameEl.classList.add('playing');
+    } catch (e) { console.warn('播放失败：', e); }
+  } else {
+    bgMusic.pause();
+    musicPlayBtn.textContent = '▶';
+    musicNameEl.classList.remove('playing');
+  }
+});
+
+musicVolume.addEventListener('input', () => {
+  bgMusic.volume = musicVolume.value / 100;
+});
+
+let seekDragging = false;
+function fmtTime(s) {
+  if (!isFinite(s)) return '0:00';
+  const m = Math.floor(s / 60);
+  const sec = Math.floor(s % 60);
+  return m + ':' + (sec < 10 ? '0' : '') + sec;
+}
+bgMusic.addEventListener('timeupdate', () => {
+  if (seekDragging) return;
+  if (bgMusic.duration) {
+    musicProgress.value = Math.floor(bgMusic.currentTime / bgMusic.duration * 1000);
+    musicTime.textContent = fmtTime(bgMusic.currentTime) + ' / ' + fmtTime(bgMusic.duration);
+  }
+});
+bgMusic.addEventListener('loadedmetadata', () => {
+  musicTime.textContent = '0:00 / ' + fmtTime(bgMusic.duration);
+});
+musicProgress.addEventListener('mousedown', () => { seekDragging = true; });
+musicProgress.addEventListener('touchstart', () => { seekDragging = true; });
+musicProgress.addEventListener('input', () => {
+  if (bgMusic.duration) {
+    bgMusic.currentTime = musicProgress.value / 1000 * bgMusic.duration;
+    musicTime.textContent = fmtTime(bgMusic.currentTime) + ' / ' + fmtTime(bgMusic.duration);
+  }
+});
+musicProgress.addEventListener('mouseup', () => { seekDragging = false; });
+musicProgress.addEventListener('touchend', () => { seekDragging = false; });
+
+uploadMusicBtn.addEventListener('click', () => musicInput.click());
+musicInput.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  bgMusic.src = url;
+  bgMusic.load();
+  musicNameEl.textContent = file.name.replace(/\.[^.]+$/, '');
+  bgMusic.play().then(() => {
+    musicPlayBtn.textContent = '⏸';
+    musicNameEl.classList.add('playing');
+  }).catch(() => {});
+  musicInput.value = '';
+});
+
+// 昼夜切换按钮
+document.getElementById('dayNightBtn').addEventListener('click', toggleDayNight);
+
+// 根据系统时间自动设置初始昼夜模式
+function autoSetDayNight() {
+  const hour = new Date().getHours();
+  const night = hour < 6 || hour >= 19;  // 早6点前、晚7点后算夜晚
+
+  isNightMode = night;
+  starField.setNightMode(night);
+  document.getElementById('dayNightBtn').textContent = night ? '☀️' : '🌙';
+  document.body.style.backgroundColor = night ? '#0a0a1a' : '#000';
+}
+</script>
+</body>
+</html>
